@@ -102,6 +102,8 @@ A longer guide with more tips (`psql` commands, backups, useful queries) is in [
 
 ## Scripts (root)
 
+For a full explanation of every script, how to add dependencies, the linter comparison and what each root file does, see [docs/monorepo.md](docs/monorepo.md) ([Tiếng Việt](docs/monorepo.vi.md)). To build a project like this yourself, see [docs/setup-from-scratch.md](docs/setup-from-scratch.md) ([Tiếng Việt](docs/setup-from-scratch.vi.md)).
+
 | Script                                      | What it does                                              |
 | ------------------------------------------- | --------------------------------------------------------- |
 | `pnpm dev`                                  | build `@chat/shared`, then run all packages in watch mode |
