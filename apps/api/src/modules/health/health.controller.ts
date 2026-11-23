@@ -1,11 +1,11 @@
-import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
-import { SkipThrottle } from '@nestjs/throttler';
-import { Public } from '../../common/decorators/public.decorator.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
+import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
+import { SkipThrottle } from "@nestjs/throttler";
+import { Public } from "../../common/decorators/public.decorator.js";
+import { PrismaService } from "../../prisma/prisma.service.js";
 
 @Public()
 @SkipThrottle()
-@Controller('health')
+@Controller("health")
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
@@ -13,9 +13,9 @@ export class HealthController {
   async check() {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
-      return { status: 'ok', db: 'up', uptime: process.uptime() };
+      return { status: "ok", db: "up", uptime: process.uptime() };
     } catch {
-      throw new ServiceUnavailableException({ status: 'error', db: 'down' });
+      throw new ServiceUnavailableException({ status: "error", db: "down" });
     }
   }
 }

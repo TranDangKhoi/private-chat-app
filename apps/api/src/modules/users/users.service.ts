@@ -1,76 +1,94 @@
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import type { Me, PublicUser, SearchUsersQuery, UpdateProfileInput } from '@chat/shared';
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import sharp from 'sharp';
-import { publicUserSelect } from '../../common/mappers.js';
-import type { Env } from '../../config/env.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
-import { toMe } from '../auth/auth.service.js';
+import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import type {
+  CurrentUserDto,
+  PublicUserDto,
+  SearchUsersQuery,
+  UpdateProfileInput,
+} from "@chat/shared";
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import sharp from "sharp";
+import { publicUserSelect, toCurrentUserDto } from "../../common/mappers.js";
+import type { Env } from "../../config/env.js";
+import { PrismaService } from "../../prisma/prisma.service.js";
+
+const AVATAR_URL_PREFIX = "/uploads/avatars/";
+const AVATAR_SIZE_PX = 256;
+/** Refuse images above ~40 megapixels (protects against decompression bombs). */
+const MAX_INPUT_PIXELS = 40_000_000;
 
 @Injectable()
 export class UsersService {
-  private readonly avatarDir: string;
+  private readonly avatarDirectory: string;
 
   constructor(
     private readonly prisma: PrismaService,
     config: ConfigService<Env, true>,
   ) {
-    this.avatarDir = join(resolve(config.get('UPLOAD_DIR', { infer: true })), 'avatars');
+    const uploadDirectory = resolve(config.get("UPLOAD_DIR", { infer: true }));
+    this.avatarDirectory = join(uploadDirectory, "avatars");
   }
 
-  async me(userId: string): Promise<Me> {
+  async getCurrentUser(userId: string): Promise<CurrentUserDto> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException();
-    return toMe(user);
+    return toCurrentUserDto(user);
   }
 
-  async update(userId: string, input: UpdateProfileInput): Promise<Me> {
-    return toMe(await this.prisma.user.update({ where: { id: userId }, data: input }));
+  async updateProfile(userId: string, input: UpdateProfileInput): Promise<CurrentUserDto> {
+    const user = await this.prisma.user.update({ where: { id: userId }, data: input });
+    return toCurrentUserDto(user);
   }
 
-  search(userId: string, { q, limit }: SearchUsersQuery): Promise<PublicUser[]> {
+  /** Finds other users whose username or display name contains the search term. */
+  searchUsers(
+    currentUserId: string,
+    { search, limit }: SearchUsersQuery,
+  ): Promise<PublicUserDto[]> {
     return this.prisma.user.findMany({
       where: {
-        id: { not: userId },
+        id: { not: currentUserId },
         OR: [
-          { username: { contains: q, mode: 'insensitive' } },
-          { displayName: { contains: q, mode: 'insensitive' } },
+          { username: { contains: search, mode: "insensitive" } },
+          { displayName: { contains: search, mode: "insensitive" } },
         ],
       },
       select: publicUserSelect,
-      orderBy: { username: 'asc' },
+      orderBy: { username: "asc" },
       take: limit,
     });
   }
 
-  /** Normalises any accepted image into a 256x256 WebP (this also strips EXIF/GPS metadata). */
-  async setAvatar(userId: string, file: Express.Multer.File): Promise<Me> {
-    const output = await sharp(file.buffer, { limitInputPixels: 40_000_000 })
-      .rotate()
-      .resize(256, 256, { fit: 'cover' })
+  /** Normalises any accepted image into a square WebP (this also strips EXIF/GPS metadata). */
+  async setAvatar(userId: string, uploadedFile: Express.Multer.File): Promise<CurrentUserDto> {
+    const webpImage = await sharp(uploadedFile.buffer, { limitInputPixels: MAX_INPUT_PIXELS })
+      .rotate() // apply EXIF orientation before the metadata is stripped
+      .resize(AVATAR_SIZE_PX, AVATAR_SIZE_PX, { fit: "cover" })
       .webp({ quality: 85 })
       .toBuffer();
 
-    await mkdir(this.avatarDir, { recursive: true });
-    const filename = `${userId}-${Date.now()}.webp`;
-    await writeFile(join(this.avatarDir, filename), output);
+    await mkdir(this.avatarDirectory, { recursive: true });
+    const avatarFileName = `${userId}-${Date.now()}.webp`;
+    await writeFile(join(this.avatarDirectory, avatarFileName), webpImage);
 
-    const previous = await this.prisma.user.findUnique({
+    const userBeforeUpdate = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { avatarUrl: true },
     });
-    const user = await this.prisma.user.update({
+    const updatedUser = await this.prisma.user.update({
       where: { id: userId },
-      data: { avatarUrl: `/uploads/avatars/${filename}` },
+      data: { avatarUrl: `${AVATAR_URL_PREFIX}${avatarFileName}` },
     });
 
-    const oldFile = previous?.avatarUrl?.startsWith('/uploads/avatars/')
-      ? previous.avatarUrl.split('/').pop()
-      : undefined;
-    if (oldFile) await unlink(join(this.avatarDir, oldFile)).catch(() => undefined);
+    await this.deleteUploadedAvatar(userBeforeUpdate?.avatarUrl);
+    return toCurrentUserDto(updatedUser);
+  }
 
-    return toMe(user);
+  /** Removes a previous avatar file, but only if it is one we stored (not an external URL). */
+  private async deleteUploadedAvatar(avatarUrl: string | null | undefined) {
+    if (!avatarUrl?.startsWith(AVATAR_URL_PREFIX)) return;
+    const previousFileName = avatarUrl.slice(AVATAR_URL_PREFIX.length);
+    await unlink(join(this.avatarDirectory, previousFileName)).catch(() => undefined);
   }
 }

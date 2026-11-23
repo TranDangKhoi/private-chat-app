@@ -1,16 +1,21 @@
-import { QueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { ApiError } from './api';
+import { QueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ApiError } from "./api";
+
+const MAX_RETRIES = 2;
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
-      retry: (failureCount, error) =>
-        !(error instanceof ApiError && error.status < 500) && failureCount < 2,
+      // Retry network/server errors, but not 4xx errors (retrying would fail the same way).
+      retry: (failureCount, error) => {
+        const isClientError = error instanceof ApiError && error.status < 500;
+        return !isClientError && failureCount < MAX_RETRIES;
+      },
     },
     mutations: {
-      onError: (error) => toast.error(error.message || 'Something went wrong'),
+      onError: (error) => toast.error(error.message || "Something went wrong"),
     },
   },
 });

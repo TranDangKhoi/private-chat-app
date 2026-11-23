@@ -1,56 +1,52 @@
-import { createHash, randomBytes } from 'node:crypto';
-import type { LoginInput, Me, RegisterInput } from '@chat/shared';
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
-import type { AccessTokenPayload } from '../../common/auth-user.js';
-import type { Env } from '../../config/env.js';
-import type { User } from '../../generated/prisma/client.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
-import { PasswordService } from './password.service.js';
+import { createHash, randomBytes } from "node:crypto";
+import type { CurrentUserDto, LoginInput, RegisterInput } from "@chat/shared";
+import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { JwtService } from "@nestjs/jwt";
+import type { AccessTokenPayload } from "../../common/authenticated-user.js";
+import { toCurrentUserDto } from "../../common/mappers.js";
+import type { Env } from "../../config/env.js";
+import type { User } from "../../generated/prisma/client.js";
+import { PrismaService } from "../../prisma/prisma.service.js";
+import { PasswordService } from "./password.service.js";
 
-export interface SessionMeta {
+/** Information about the device/browser a session was created from. */
+export interface ClientInfo {
   userAgent?: string;
-  ip?: string;
+  ipAddress?: string;
 }
 
 export interface IssuedTokens {
   accessToken: string;
   refreshToken: string;
-  refreshExpiresAt: Date;
-  user: Me;
+  refreshTokenExpiresAt: Date;
+  user: CurrentUserDto;
 }
 
-const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
-export const toMe = (u: User): Me => ({
-  id: u.id,
-  email: u.email,
-  username: u.username,
-  displayName: u.displayName,
-  avatarUrl: u.avatarUrl,
-  createdAt: u.createdAt.toISOString(),
-});
+/** Only a hash of each refresh token is stored, so a database leak does not leak sessions. */
+const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly jwt: JwtService,
-    private readonly passwords: PasswordService,
+    private readonly jwtService: JwtService,
+    private readonly passwordService: PasswordService,
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  async register(input: RegisterInput, meta: SessionMeta): Promise<IssuedTokens> {
-    const existing = await this.prisma.user.findFirst({
+  async register(input: RegisterInput, clientInfo: ClientInfo): Promise<IssuedTokens> {
+    const existingUser = await this.prisma.user.findFirst({
       where: {
-        OR: [{ email: input.email }, { username: { equals: input.username, mode: 'insensitive' } }],
+        OR: [{ email: input.email }, { username: { equals: input.username, mode: "insensitive" } }],
       },
       select: { email: true },
     });
-    if (existing) {
+    if (existingUser) {
       throw new ConflictException(
-        existing.email === input.email ? 'Email already in use' : 'Username already taken',
+        existingUser.email === input.email ? "Email already in use" : "Username already taken",
       );
     }
 
@@ -59,30 +55,33 @@ export class AuthService {
         email: input.email,
         username: input.username,
         displayName: input.displayName,
-        passwordHash: await this.passwords.hash(input.password),
+        passwordHash: await this.passwordService.hash(input.password),
       },
     });
-    return this.issue(user, meta);
+    return this.issueTokens(user, clientInfo);
   }
 
-  async login(input: LoginInput, meta: SessionMeta): Promise<IssuedTokens> {
-    const identifier = input.identifier.toLowerCase();
+  async login(input: LoginInput, clientInfo: ClientInfo): Promise<IssuedTokens> {
+    const emailOrUsername = input.identifier.toLowerCase();
     const user = await this.prisma.user.findFirst({
       where: {
-        OR: [{ email: identifier }, { username: { equals: identifier, mode: 'insensitive' } }],
+        OR: [
+          { email: emailOrUsername },
+          { username: { equals: emailOrUsername, mode: "insensitive" } },
+        ],
       },
     });
-    const ok = await this.passwords.verify(user?.passwordHash, input.password);
-    if (!user || !ok) throw new UnauthorizedException('Invalid credentials');
-    return this.issue(user, meta);
+    const isPasswordCorrect = await this.passwordService.verify(user?.passwordHash, input.password);
+    if (!user || !isPasswordCorrect) throw new UnauthorizedException("Invalid credentials");
+    return this.issueTokens(user, clientInfo);
   }
 
   /** Rotates the refresh token. Reuse of a revoked token revokes every session of that user. */
-  async refresh(refreshToken: string | undefined, meta: SessionMeta): Promise<IssuedTokens> {
+  async refresh(refreshToken: string | undefined, clientInfo: ClientInfo): Promise<IssuedTokens> {
     if (!refreshToken) throw new UnauthorizedException();
 
     const session = await this.prisma.session.findUnique({
-      where: { tokenHash: sha256(refreshToken) },
+      where: { tokenHash: hashToken(refreshToken) },
       include: { user: true },
     });
     if (!session) throw new UnauthorizedException();
@@ -92,7 +91,7 @@ export class AuthService {
         where: { userId: session.userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
-      throw new UnauthorizedException('Refresh token reuse detected');
+      throw new UnauthorizedException("Refresh token reuse detected");
     }
     if (session.expiresAt < new Date()) throw new UnauthorizedException();
 
@@ -100,36 +99,38 @@ export class AuthService {
       where: { id: session.id },
       data: { revokedAt: new Date() },
     });
-    return this.issue(session.user, meta);
+    return this.issueTokens(session.user, clientInfo);
   }
 
   async logout(refreshToken: string | undefined): Promise<void> {
     if (!refreshToken) return;
     await this.prisma.session.updateMany({
-      where: { tokenHash: sha256(refreshToken), revokedAt: null },
+      where: { tokenHash: hashToken(refreshToken), revokedAt: null },
       data: { revokedAt: new Date() },
     });
   }
 
-  private async issue(user: User, meta: SessionMeta): Promise<IssuedTokens> {
+  private async issueTokens(user: User, clientInfo: ClientInfo): Promise<IssuedTokens> {
     const payload: AccessTokenPayload = { sub: user.id, username: user.username };
-    const refreshToken = randomBytes(48).toString('base64url');
-    const ttlDays = this.config.get('REFRESH_TOKEN_TTL_DAYS', { infer: true });
-    const refreshExpiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
+    const refreshToken = randomBytes(48).toString("base64url");
+    const refreshTokenLifetimeDays = this.config.get("REFRESH_TOKEN_TTL_DAYS", { infer: true });
+    const refreshTokenExpiresAt = new Date(
+      Date.now() + refreshTokenLifetimeDays * MILLISECONDS_PER_DAY,
+    );
 
     const [accessToken] = await Promise.all([
-      this.jwt.signAsync(payload),
+      this.jwtService.signAsync(payload),
       this.prisma.session.create({
         data: {
           userId: user.id,
-          tokenHash: sha256(refreshToken),
-          expiresAt: refreshExpiresAt,
-          userAgent: meta.userAgent?.slice(0, 255),
-          ip: meta.ip,
+          tokenHash: hashToken(refreshToken),
+          expiresAt: refreshTokenExpiresAt,
+          userAgent: clientInfo.userAgent?.slice(0, 255),
+          ip: clientInfo.ipAddress,
         },
       }),
     ]);
 
-    return { accessToken, refreshToken, refreshExpiresAt, user: toMe(user) };
+    return { accessToken, refreshToken, refreshTokenExpiresAt, user: toCurrentUserDto(user) };
   }
 }

@@ -1,18 +1,20 @@
-import { z } from 'zod';
+import { z } from "zod";
 
+/** What any user can see about another user. */
 export const publicUserSchema = z.object({
   id: z.string(),
   username: z.string(),
   displayName: z.string(),
   avatarUrl: z.string().nullable(),
 });
-export type PublicUser = z.infer<typeof publicUserSchema>;
+export type PublicUserDto = z.infer<typeof publicUserSchema>;
 
-export const meSchema = publicUserSchema.extend({
+/** The signed-in user's own profile (includes private fields like email). */
+export const currentUserSchema = publicUserSchema.extend({
   email: z.email(),
   createdAt: z.iso.datetime(),
 });
-export type Me = z.infer<typeof meSchema>;
+export type CurrentUserDto = z.infer<typeof currentUserSchema>;
 
 export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(1).max(64).optional(),
@@ -20,12 +22,12 @@ export const updateProfileSchema = z.object({
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
 export const searchUsersQuerySchema = z.object({
-  q: z.string().trim().min(1).max(64),
+  search: z.string().trim().min(1).max(64),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 export type SearchUsersQuery = z.infer<typeof searchUsersQuerySchema>;
 
 export interface AuthResponse {
   accessToken: string;
-  user: Me;
+  user: CurrentUserDto;
 }

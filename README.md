@@ -25,13 +25,13 @@ A realtime chat app: a **NestJS 12** API (Postgres + Prisma 7, socket.io) and a 
 
 ## Quick start
 
-Requirements: **Node 24+**, and **pnpm 12** via `corepack enable` (or `npm i -g pnpm`). For the database, use Docker, or point `DATABASE_URL` at any Postgres 14+.
+Requirements: **Node 24+**, and **pnpm 12** via `corepack enable` (or `npm i -g pnpm`). You also need a Postgres 14+ database. See [Database setup](#database-setup) below; installing Postgres yourself is optional.
 
 ```bash
 pnpm install
 
-# 1. Database (Docker: Postgres 18 on host port 5433)
-pnpm db:up
+# 1. Database: pick one option from "Database setup" below
+pnpm db:up                                    # Option A (Docker). Skip for B and C.
 
 # 2. Env files (already created locally; copy them on a fresh clone)
 cp apps/api/.env.example apps/api/.env       # set JWT_ACCESS_SECRET!
@@ -46,6 +46,59 @@ pnpm dev
 ```
 
 Open http://localhost:5173 and sign in as **`demo` / `password123`**. Every seeded user has that same password.
+
+## Database setup
+
+The API only needs to reach a Postgres database through `DATABASE_URL` in `apps/api/.env`. Pick one option.
+
+### Option A: Docker (nothing to install except Docker Desktop)
+
+```bash
+pnpm db:up      # Postgres 18 in a container, on host port 5433
+pnpm db:down    # stop it (your data is kept in a Docker volume)
+```
+
+The default `.env` already points at port **5433**, so nothing else needs changing. It uses 5433 rather than 5432 so it doesn't clash with a Postgres installed directly on your machine.
+
+### Option B: A Postgres installed on your machine (e.g. PostgreSQL 16 for Windows)
+
+1. Open **pgAdmin** and register your server (**Object → Register → Server**):
+   - **General → Name:** anything, e.g. `Local`. This field is required.
+   - **Connection:** host `localhost`, port `5432`, maintenance database `postgres`, username `postgres`.
+   - **Password:** the one you chose when you installed PostgreSQL. This project doesn't set it.
+2. Expand **Servers → Local**, right-click **Databases** and choose **Query Tool**. Run this with **F5**:
+   ```sql
+   CREATE USER chat WITH PASSWORD 'chat' CREATEDB;  -- CREATEDB lets Prisma create its temporary "shadow" database
+   CREATE DATABASE chat OWNER chat;
+   ```
+3. In `apps/api/.env`, use port **5432**:
+   ```
+   DATABASE_URL=postgresql://chat:chat@localhost:5432/chat?schema=public
+   ```
+
+**Forgot the `postgres` password?**
+
+1. Open `C:\Program Files\PostgreSQL\16\data\pg_hba.conf` in an editor run as Administrator.
+2. On the `127.0.0.1/32` and `::1/128` lines, change `scram-sha-256` to `trust`.
+3. Restart the service: Win+R → `services.msc` → **postgresql-x64-16** → **Restart**.
+4. Connect with any password and run `ALTER USER postgres PASSWORD 'new-password';`
+5. **Change `trust` back to `scram-sha-256`** and restart the service again. Leaving `trust` lets anyone on the machine log in without a password.
+
+### Option C: A hosted database
+
+Create a free database on Neon, Supabase or Prisma Postgres and paste its connection string into `DATABASE_URL`. Nothing runs locally.
+
+### Troubleshooting
+
+| Error                                                   | Meaning / fix                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `P1001: Can't reach database server`                    | Postgres isn't running, or the host/port in `DATABASE_URL` is wrong.                  |
+| `password authentication failed for user "chat"`        | The user or password in `DATABASE_URL` doesn't match. Re-run step 2 of Option B.      |
+| `database "chat" does not exist`                        | The `CREATE DATABASE` step was skipped.                                               |
+| `permission denied to create database` (during migrate) | The user is missing `CREATEDB`: `ALTER USER chat CREATEDB;`                           |
+| `pnpm` is not recognized                                | Run `corepack enable` once in a terminal opened as Administrator, or `npm i -g pnpm`. |
+
+A longer guide with more tips (`psql` commands, backups, useful queries) is in [docs/postgres-tips-and-tricks.pdf](docs/postgres-tips-and-tricks.pdf).
 
 ## Scripts (root)
 
@@ -67,11 +120,20 @@ Create a migration after editing `schema.prisma`: `pnpm --filter @chat/api exec 
 
 **Validation.** One set of zod schemas in `packages/shared` drives the API (Nest 12's built-in `StandardSchemaValidationPipe` via `@Body({ schema })`), the forms (react-hook-form + `zodResolver`), and env validation.
 
-**Realtime.** socket.io authenticates in `server.use()` middleware, so no event runs before the user is known. Each socket joins `user:<id>` plus one `conv:<id>` room per conversation. HTTP services emit through `RealtimeService`, which avoids a gateway ↔ service import cycle. `message:send` returns its result through the socket.io **ack**. Events are fully typed via `ServerToClientEvents` / `ClientToServerEvents` in `@chat/shared`. To run more than one API instance, add `@socket.io/redis-adapter` in `common/adapters/socket-io.adapter.ts`, and move the in-memory presence counter to Redis.
+**Realtime.** socket.io authenticates in `server.use()` middleware, so no event runs before the user is known. Each socket joins `user:<id>` plus one `conversation:<id>` room per conversation. HTTP services emit through `RealtimeService`, which avoids a gateway ↔ service import cycle. `message:send` returns its result through the socket.io **ack**. Events are fully typed via `ServerToClientEvents` / `ClientToServerEvents` in `@chat/shared`. To run more than one API instance, add `@socket.io/redis-adapter` in `common/adapters/socket-io.adapter.ts`, and move the in-memory presence counter to Redis.
 
 **Pagination.** Messages use keyset pagination on `(createdAt, id)` with an opaque cursor, which stays fast on large tables. The list renders with `flex-col-reverse`, so it sticks to the bottom with no scroll code.
 
-**Uploads.** Avatars go through Multer in memory with size and magic-byte type checks. sharp then makes a 256×256 WebP, which also strips EXIF/GPS. Files are written to `UPLOAD_DIR` and served at `/uploads`. Swap in S3/R2 for production.
+**Uploads.** All uploads go through Multer in memory, limited by `MAX_UPLOAD_BYTES` (10 MB per file by default; the web app checks the same limit in `use-attachment-uploads.ts`). File types are detected from the bytes (`file-type`), never from the name or the browser-supplied Content-Type. Files are written to `UPLOAD_DIR` and served at `/uploads` under random names. Swap in S3/R2 for production.
+
+- **Avatars** become a 256×256 WebP.
+- **Message attachments** use two steps: the client uploads first (`POST /api/attachments`), gets attachment ids back, and sends them with `message:send`. The server only links attachments the sender uploaded and hasn't used yet, in one transaction with the message. They keep the order the sender attached them in.
+  - JPEG/PNG/WebP/AVIF are re-encoded to WebP (at most 2048 px), which strips EXIF/GPS. GIFs are kept as-is so they stay animated.
+  - Every other file (including SVG and HTML) is stored without an extension and always served as a download (`Content-Disposition: attachment`), so it can never run scripts on our origin.
+  - URLs are unguessable but public: anyone with the link can open the file. For stricter privacy, serve attachments through an authenticated endpoint or signed URLs.
+  - Uploads that are never sent stay in the database and on disk. A periodic cleanup job (`@nestjs/schedule`) for unsent attachments older than a day is a good next step.
+
+**Reactions.** One row per (message, user, emoji). `reaction:toggle` adds or removes a reaction and broadcasts the message's full reaction list as `reaction:update`. The client updates instantly (optimistically) and rolls back if the server refuses. Any emoji is accepted (validated with `\p{Extended_Pictographic}`), with at most 20 different emojis per message.
 
 **Security defaults.** Helmet, CORS allow-list (`CORS_ORIGINS`), rate limiting (`@nestjs/throttler`, stricter on `/auth`), Argon2id password hashing with a constant-time path for unknown users, and redaction of auth headers and cookies in pino logs.
 
@@ -94,4 +156,4 @@ Create a migration after editing `schema.prisma`: `pnpm --filter @chat/api exec 
 
 ## Next ideas
 
-Group-chat UI (the API already supports `type: "GROUP"`), image/file messages, message edit/delete (the columns already exist), read receipts in the UI (a `conversation:read` event is already emitted), e2e tests in `apps/api/test`, a Dockerfile, and CI.
+Group-chat UI (the API already supports `type: "GROUP"`), a full emoji picker for reactions (e.g. `frimousse`), an image lightbox, upload progress bars, cleanup of unsent uploads, message edit/delete (the columns already exist), read receipts in the UI (a `conversation:read` event is already emitted), e2e tests in `apps/api/test`, a Dockerfile, and CI.

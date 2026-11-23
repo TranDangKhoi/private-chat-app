@@ -19,9 +19,11 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  sessions    Session[]
-  memberships ConversationMember[]
-  messages    Message[]
+  sessions            Session[]
+  memberships         ConversationMember[]
+  messages            Message[]
+  uploadedAttachments MessageAttachment[]
+  reactions           MessageReaction[]
 
   @@map("users")
 }
@@ -90,14 +92,67 @@ model Message {
   id             String    @id @default(uuid(7)) @db.Uuid
   conversationId String    @db.Uuid
   senderId       String    @db.Uuid
-  content        String
+  /// May be empty when the message only carries attachments.
+  content        String    @default("")
   createdAt      DateTime  @default(now())
   editedAt       DateTime?
   deletedAt      DateTime?
 
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  conversation Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User                @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  attachments  MessageAttachment[]
+  reactions    MessageReaction[]
 
   @@index([conversationId, createdAt(sort: Desc)])
   @@map("messages")
+}
+
+enum AttachmentKind {
+  /// Shown inline (re-encoded by the server, metadata stripped).
+  IMAGE
+  /// Anything else, offered as a download.
+  FILE
+}
+
+/// A file uploaded by a user. It starts unattached (`messageId` null) and is linked
+/// to a message when that message is sent.
+model MessageAttachment {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  messageId        String?        @db.Uuid
+  uploaderId       String         @db.Uuid
+  kind             AttachmentKind
+  /// Public path, e.g. /uploads/attachments/<random>.webp
+  url              String
+  /// The name of the file on the uploader's device (shown in the UI only).
+  originalFileName String
+  mimeType         String
+  sizeBytes        Int
+  /// Order within its message (the order the sender attached the files in).
+  position         Int            @default(0)
+  /// Only set for images.
+  widthPx          Int?
+  heightPx         Int?
+  createdAt        DateTime       @default(now())
+
+  message  Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  uploader User     @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([uploaderId, messageId])
+  @@map("message_attachments")
+}
+
+/// One row per (message, user, emoji): a user can add several different emojis to a message.
+model MessageReaction {
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, emoji])
+  @@index([messageId])
+  @@map("message_reactions")
 }

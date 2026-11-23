@@ -1,20 +1,24 @@
-import { loginSchema } from '@chat/shared';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
-import { Button } from '@/components/ui/button';
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { useLogin } from './api';
+import { loginSchema } from "@chat/shared";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm } from "react-hook-form";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { useLogin } from "./auth-mutations";
 
-export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
-  const login = useLogin();
+export function LoginForm({ onLoggedIn }: { onLoggedIn: () => void }) {
+  const loginMutation = useLogin();
   const form = useForm({
     resolver: zodResolver(loginSchema),
-    defaultValues: { identifier: '', password: '' },
+    defaultValues: { identifier: "", password: "" },
   });
 
+  const submitForm = form.handleSubmit((credentials) =>
+    loginMutation.mutate(credentials, { onSuccess: onLoggedIn }),
+  );
+
   return (
-    <form onSubmit={form.handleSubmit((values) => login.mutate(values, { onSuccess }))}>
+    <form onSubmit={submitForm}>
       <FieldGroup>
         <Controller
           name="identifier"
@@ -49,9 +53,9 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
             </Field>
           )}
         />
-        {login.error && <FieldError>{login.error.message}</FieldError>}
-        <Button type="submit" size="lg" disabled={login.isPending}>
-          {login.isPending ? 'Signing in…' : 'Sign in'}
+        {loginMutation.error && <FieldError>{loginMutation.error.message}</FieldError>}
+        <Button type="submit" size="lg" disabled={loginMutation.isPending}>
+          {loginMutation.isPending ? "Signing in…" : "Sign in"}
         </Button>
       </FieldGroup>
     </form>

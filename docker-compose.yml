@@ -8,11 +8,11 @@ services:
       POSTGRES_DB: chat
     ports:
       # 5433 on the host so it doesn't clash with a locally installed Postgres on 5432
-      - '5433:5432'
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U chat -d chat']
+      test: ["CMD-SHELL", "pg_isready -U chat -d chat"]
       interval: 5s
       timeout: 5s
       retries: 10

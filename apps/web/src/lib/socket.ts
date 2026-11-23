@@ -1,28 +1,30 @@
-import type { ClientToServerEvents, ServerToClientEvents } from '@chat/shared';
-import { io, type Socket } from 'socket.io-client';
-import { useAuth } from '@/stores/auth';
-import { API_URL } from './env';
+import type { ClientToServerEvents, ServerToClientEvents } from "@chat/shared";
+import { io, type Socket } from "socket.io-client";
+import { useAuthStore } from "@/stores/auth";
+import { API_URL } from "./env";
 
 export type ChatSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
-let socket: ChatSocket | null = null;
+let chatSocket: ChatSocket | null = null;
 
 /** Lazily-created singleton. `auth` is a callback so every (re)connect sends the latest token. */
 export function getSocket(): ChatSocket {
-  if (!socket) {
-    const options = {
+  if (!chatSocket) {
+    const socketOptions = {
       autoConnect: false,
-      transports: ['websocket'],
+      transports: ["websocket"],
       withCredentials: true,
-      auth: (cb: (data: object) => void) => cb({ token: useAuth.getState().accessToken }),
+      auth: (sendAuthPayload: (authPayload: object) => void) =>
+        sendAuthPayload({ token: useAuthStore.getState().accessToken }),
     };
-    socket = API_URL ? io(API_URL, options) : io(options);
+    chatSocket = API_URL ? io(API_URL, socketOptions) : io(socketOptions);
   }
-  return socket;
+  return chatSocket;
 }
 
+/** Disconnects and forgets the socket (used on logout). */
 export function destroySocket() {
-  socket?.removeAllListeners();
-  socket?.disconnect();
-  socket = null;
+  chatSocket?.removeAllListeners();
+  chatSocket?.disconnect();
+  chatSocket = null;
 }

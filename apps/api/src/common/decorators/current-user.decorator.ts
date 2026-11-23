@@ -1,10 +1,11 @@
-import { createParamDecorator, type ExecutionContext, UnauthorizedException } from '@nestjs/common';
-import type { AuthedRequest, AuthUser } from '../auth-user.js';
+import { createParamDecorator, type ExecutionContext, UnauthorizedException } from "@nestjs/common";
+import type { AuthenticatedRequest, AuthenticatedUser } from "../authenticated-user.js";
 
+/** Injects the user that `JwtAuthGuard` attached to the request. */
 export const CurrentUser = createParamDecorator(
-  (_data: unknown, ctx: ExecutionContext): AuthUser => {
-    const req = ctx.switchToHttp().getRequest<AuthedRequest>();
-    if (!req.user) throw new UnauthorizedException();
-    return req.user;
+  (_unusedData: unknown, context: ExecutionContext): AuthenticatedUser => {
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    if (!request.user) throw new UnauthorizedException();
+    return request.user;
   },
 );

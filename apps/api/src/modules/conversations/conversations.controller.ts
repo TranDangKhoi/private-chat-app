@@ -2,47 +2,47 @@ import {
   type ConversationDto,
   type CreateConversationInput,
   createConversationSchema,
-} from '@chat/shared';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
-import { z } from 'zod';
-import type { AuthUser } from '../../common/auth-user.js';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { ConversationsService } from './conversations.service.js';
+} from "@chat/shared";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from "@nestjs/common";
+import { z } from "zod";
+import type { AuthenticatedUser } from "../../common/authenticated-user.js";
+import { CurrentUser } from "../../common/decorators/current-user.decorator.js";
+import { ConversationsService } from "./conversations.service.js";
 
-const idSchema = z.uuid();
+const conversationIdSchema = z.uuid();
 
-@Controller('conversations')
+@Controller("conversations")
 export class ConversationsController {
-  constructor(private readonly conversations: ConversationsService) {}
+  constructor(private readonly conversationsService: ConversationsService) {}
 
   @Get()
-  list(@CurrentUser() user: AuthUser): Promise<ConversationDto[]> {
-    return this.conversations.list(user.id);
+  listMyConversations(@CurrentUser() user: AuthenticatedUser): Promise<ConversationDto[]> {
+    return this.conversationsService.listForUser(user.id);
   }
 
   @Post()
-  create(
-    @CurrentUser() user: AuthUser,
+  createConversation(
+    @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: createConversationSchema }) body: CreateConversationInput,
   ): Promise<ConversationDto> {
-    return this.conversations.create(user.id, body);
+    return this.conversationsService.create(user.id, body);
   }
 
-  @Get(':id')
-  get(
-    @CurrentUser() user: AuthUser,
-    @Param('id', { schema: idSchema }) id: string,
+  @Get(":conversationId")
+  getConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("conversationId", { schema: conversationIdSchema }) conversationId: string,
   ): Promise<ConversationDto> {
-    return this.conversations.get(user.id, id);
+    return this.conversationsService.getForUser(user.id, conversationId);
   }
 
-  @Post(':id/read')
+  @Post(":conversationId/read")
   @HttpCode(HttpStatus.NO_CONTENT)
-  async markRead(
-    @CurrentUser() user: AuthUser,
-    @Param('id', { schema: idSchema }) id: string,
+  async markAsRead(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("conversationId", { schema: conversationIdSchema }) conversationId: string,
   ): Promise<void> {
-    await this.conversations.assertMember(user.id, id);
-    await this.conversations.markRead(user.id, id);
+    await this.conversationsService.assertIsMember(user.id, conversationId);
+    await this.conversationsService.markAsRead(user.id, conversationId);
   }
 }

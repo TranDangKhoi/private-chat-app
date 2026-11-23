@@ -1,21 +1,21 @@
-import type { AuthResponse, Me } from '@chat/shared';
-import { create } from 'zustand';
+import type { AuthResponse, CurrentUserDto } from "@chat/shared";
+import { create } from "zustand";
 
 interface AuthState {
   /** Kept in memory only. The long-lived refresh token is an httpOnly cookie. */
   accessToken: string | null;
-  user: Me | null;
-  setSession: (res: AuthResponse) => void;
-  setUser: (user: Me) => void;
-  clear: () => void;
+  currentUser: CurrentUserDto | null;
+  setSession: (authResponse: AuthResponse) => void;
+  setCurrentUser: (currentUser: CurrentUserDto) => void;
+  clearSession: () => void;
 }
 
-export const useAuth = create<AuthState>()((set) => ({
+export const useAuthStore = create<AuthState>()((set) => ({
   accessToken: null,
-  user: null,
-  setSession: ({ accessToken, user }) => set({ accessToken, user }),
-  setUser: (user) => set({ user }),
-  clear: () => set({ accessToken: null, user: null }),
+  currentUser: null,
+  setSession: ({ accessToken, user }) => set({ accessToken, currentUser: user }),
+  setCurrentUser: (currentUser) => set({ currentUser }),
+  clearSession: () => set({ accessToken: null, currentUser: null }),
 }));
 
-export const isAuthenticated = () => useAuth.getState().accessToken !== null;
+export const isAuthenticated = () => useAuthStore.getState().accessToken !== null;

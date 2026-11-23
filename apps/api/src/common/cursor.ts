@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException } from "@nestjs/common";
 
 /**
  * Opaque keyset cursor over (createdAt, id). Keyset pagination stays fast on large
@@ -10,11 +10,11 @@ export interface KeysetCursor {
 }
 
 export const encodeCursor = ({ createdAt, id }: KeysetCursor): string =>
-  Buffer.from(`${createdAt.toISOString()}|${id}`).toString('base64url');
+  Buffer.from(`${createdAt.toISOString()}|${id}`).toString("base64url");
 
 export const decodeCursor = (cursor: string): KeysetCursor => {
-  const [iso, id] = Buffer.from(cursor, 'base64url').toString().split('|');
-  const createdAt = new Date(iso ?? '');
-  if (!id || Number.isNaN(createdAt.getTime())) throw new BadRequestException('Invalid cursor');
+  const [createdAtIso, id] = Buffer.from(cursor, "base64url").toString().split("|");
+  const createdAt = new Date(createdAtIso ?? "");
+  if (!id || Number.isNaN(createdAt.getTime())) throw new BadRequestException("Invalid cursor");
   return { createdAt, id };
 };

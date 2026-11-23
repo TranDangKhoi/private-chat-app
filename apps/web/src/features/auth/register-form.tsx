@@ -1,34 +1,40 @@
-import { type RegisterInput, registerSchema } from '@chat/shared';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
-import { Button } from '@/components/ui/button';
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { useRegister } from './api';
+import { type RegisterInput, registerSchema } from "@chat/shared";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm } from "react-hook-form";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { useRegister } from "./auth-mutations";
 
-const fields: {
+interface RegisterFormField {
   name: keyof RegisterInput;
   label: string;
-  type?: string;
+  inputType?: string;
   autoComplete: string;
-}[] = [
-  { name: 'displayName', label: 'Display name', autoComplete: 'name' },
-  { name: 'username', label: 'Username', autoComplete: 'username' },
-  { name: 'email', label: 'Email', type: 'email', autoComplete: 'email' },
-  { name: 'password', label: 'Password', type: 'password', autoComplete: 'new-password' },
+}
+
+const REGISTER_FORM_FIELDS: RegisterFormField[] = [
+  { name: "displayName", label: "Display name", autoComplete: "name" },
+  { name: "username", label: "Username", autoComplete: "username" },
+  { name: "email", label: "Email", inputType: "email", autoComplete: "email" },
+  { name: "password", label: "Password", inputType: "password", autoComplete: "new-password" },
 ];
 
-export function RegisterForm({ onSuccess }: { onSuccess: () => void }) {
-  const register = useRegister();
+export function RegisterForm({ onRegistered }: { onRegistered: () => void }) {
+  const registerMutation = useRegister();
   const form = useForm({
     resolver: zodResolver(registerSchema),
-    defaultValues: { displayName: '', username: '', email: '', password: '' },
+    defaultValues: { displayName: "", username: "", email: "", password: "" },
   });
 
+  const submitForm = form.handleSubmit((newAccount) =>
+    registerMutation.mutate(newAccount, { onSuccess: onRegistered }),
+  );
+
   return (
-    <form onSubmit={form.handleSubmit((values) => register.mutate(values, { onSuccess }))}>
+    <form onSubmit={submitForm}>
       <FieldGroup>
-        {fields.map(({ name, label, type, autoComplete }) => (
+        {REGISTER_FORM_FIELDS.map(({ name, label, inputType, autoComplete }) => (
           <Controller
             key={name}
             name={name}
@@ -39,7 +45,7 @@ export function RegisterForm({ onSuccess }: { onSuccess: () => void }) {
                 <Input
                   {...field}
                   id={name}
-                  type={type}
+                  type={inputType}
                   autoComplete={autoComplete}
                   aria-invalid={fieldState.invalid}
                 />
@@ -48,9 +54,9 @@ export function RegisterForm({ onSuccess }: { onSuccess: () => void }) {
             )}
           />
         ))}
-        {register.error && <FieldError>{register.error.message}</FieldError>}
-        <Button type="submit" size="lg" disabled={register.isPending}>
-          {register.isPending ? 'Creating account…' : 'Create account'}
+        {registerMutation.error && <FieldError>{registerMutation.error.message}</FieldError>}
+        <Button type="submit" size="lg" disabled={registerMutation.isPending}>
+          {registerMutation.isPending ? "Creating account…" : "Create account"}
         </Button>
       </FieldGroup>
     </form>

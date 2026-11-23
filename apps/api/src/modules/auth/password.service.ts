@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { hash, verify } from '@node-rs/argon2';
+import { Injectable } from "@nestjs/common";
+import { hash, verify } from "@node-rs/argon2";
 
 /**
  * Argon2id (OWASP's first recommendation). @node-rs/argon2 ships prebuilt binaries,
@@ -7,21 +7,22 @@ import { hash, verify } from '@node-rs/argon2';
  */
 @Injectable()
 export class PasswordService {
-  private readonly options = { memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
+  /** OWASP-recommended minimum: 19 MiB memory, 2 iterations, 1 thread. */
+  private readonly argon2Options = { memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
 
-  /** Used to keep login timing constant when the user does not exist. */
-  private dummyHash?: Promise<string>;
+  /** Verified against when the user does not exist, so both paths take the same time. */
+  private timingSafetyHash?: Promise<string>;
 
-  hash(plain: string): Promise<string> {
-    return hash(plain, this.options);
+  hash(password: string): Promise<string> {
+    return hash(password, this.argon2Options);
   }
 
-  async verify(hashed: string | undefined, plain: string): Promise<boolean> {
-    if (!hashed) {
-      this.dummyHash ??= this.hash('dummy-password-for-timing');
-      await verify(await this.dummyHash, plain).catch(() => false);
+  async verify(passwordHash: string | undefined, password: string): Promise<boolean> {
+    if (!passwordHash) {
+      this.timingSafetyHash ??= this.hash("timing-safety-password");
+      await verify(await this.timingSafetyHash, password).catch(() => false);
       return false;
     }
-    return verify(hashed, plain).catch(() => false);
+    return verify(passwordHash, password).catch(() => false);
   }
 }

@@ -1,31 +1,41 @@
-import type { MessageDto } from './schemas/message.js';
-import type { SendMessageInput } from './schemas/message.js';
+import type { MessageDto, ReactionSummaryDto, SendMessageInput } from "./schemas/message.js";
+import type { ToggleReactionInput } from "./schemas/reaction.js";
 
-export type Ack<T> = (res: { ok: true; data: T } | { ok: false; error: string }) => void;
+/** What the server sends back through a socket.io acknowledgement callback. */
+export type AckResponse<TData> = { ok: true; data: TData } | { ok: false; error: string };
+export type AckCallback<TData> = (response: AckResponse<TData>) => void;
+
+export interface ReactionUpdatePayload {
+  conversationId: string;
+  messageId: string;
+  /** The complete, current reactions of the message (not a diff). */
+  reactions: ReactionSummaryDto[];
+}
 
 /** Events the server emits to clients. */
 export interface ServerToClientEvents {
-  'message:new': (message: MessageDto) => void;
-  'typing:update': (payload: { conversationId: string; userId: string; isTyping: boolean }) => void;
-  'presence:update': (payload: { userId: string; online: boolean }) => void;
-  'conversation:read': (payload: { conversationId: string; userId: string; at: string }) => void;
+  "message:new": (message: MessageDto) => void;
+  "reaction:update": (payload: ReactionUpdatePayload) => void;
+  "typing:update": (payload: { conversationId: string; userId: string; isTyping: boolean }) => void;
+  "presence:update": (payload: { userId: string; isOnline: boolean }) => void;
+  "conversation:read": (payload: {
+    conversationId: string;
+    userId: string;
+    readAt: string;
+  }) => void;
 }
 
 /** Events clients emit to the server. */
 export interface ClientToServerEvents {
-  'message:send': (
+  "message:send": (
     payload: SendMessageInput & { conversationId: string },
-    ack: Ack<MessageDto>,
+    acknowledge: AckCallback<MessageDto>,
   ) => void;
-  'typing:set': (payload: { conversationId: string; isTyping: boolean }) => void;
-  'conversation:read': (payload: { conversationId: string }) => void;
+  /** Adds the reaction, or removes it if the user already reacted with that emoji. */
+  "reaction:toggle": (
+    payload: ToggleReactionInput,
+    acknowledge: AckCallback<ReactionUpdatePayload>,
+  ) => void;
+  "typing:set": (payload: { conversationId: string; isTyping: boolean }) => void;
+  "conversation:read": (payload: { conversationId: string }) => void;
 }
-
-export const SOCKET_EVENTS = {
-  messageNew: 'message:new',
-  messageSend: 'message:send',
-  typingSet: 'typing:set',
-  typingUpdate: 'typing:update',
-  presenceUpdate: 'presence:update',
-  conversationRead: 'conversation:read',
-} as const;

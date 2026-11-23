@@ -4,85 +4,101 @@ import {
   loginSchema,
   type RegisterInput,
   registerSchema,
-} from '@chat/shared';
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Throttle } from '@nestjs/throttler';
-import type { Request, Response } from 'express';
-import { Public } from '../../common/decorators/public.decorator.js';
-import type { Env } from '../../config/env.js';
-import { AuthService, type IssuedTokens, type SessionMeta } from './auth.service.js';
+} from "@chat/shared";
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { Throttle } from "@nestjs/throttler";
+import type { Request, Response } from "express";
+import { Public } from "../../common/decorators/public.decorator.js";
+import type { Env } from "../../config/env.js";
+import { AuthService, type ClientInfo, type IssuedTokens } from "./auth.service.js";
 
-const REFRESH_COOKIE = 'rt';
-const COOKIE_PATH = '/api/auth';
+const REFRESH_TOKEN_COOKIE_NAME = "refresh_token";
+/** The cookie is only sent to auth endpoints, never to the rest of the API. */
+const REFRESH_TOKEN_COOKIE_PATH = "/api/auth";
 
 @Public()
 @Throttle({ default: { limit: 10, ttl: 60_000 } })
-@Controller('auth')
+@Controller("auth")
 export class AuthController {
   constructor(
-    private readonly auth: AuthService,
+    private readonly authService: AuthService,
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  @Post('register')
+  @Post("register")
   async register(
     @Body({ schema: registerSchema }) body: RegisterInput,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<AuthResponse> {
-    return this.respond(res, await this.auth.register(body, this.meta(req)));
+    const tokens = await this.authService.register(body, this.getClientInfo(request));
+    return this.sendTokens(response, tokens);
   }
 
-  @Post('login')
+  @Post("login")
   @HttpCode(HttpStatus.OK)
   async login(
     @Body({ schema: loginSchema }) body: LoginInput,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<AuthResponse> {
-    return this.respond(res, await this.auth.login(body, this.meta(req)));
+    const tokens = await this.authService.login(body, this.getClientInfo(request));
+    return this.sendTokens(response, tokens);
   }
 
-  @Post('refresh')
+  @Post("refresh")
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   async refresh(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<AuthResponse> {
     try {
-      return this.respond(res, await this.auth.refresh(this.readCookie(req), this.meta(req)));
-    } catch (err) {
-      res.clearCookie(REFRESH_COOKIE, { path: COOKIE_PATH });
-      throw err;
+      const tokens = await this.authService.refresh(
+        this.readRefreshTokenCookie(request),
+        this.getClientInfo(request),
+      );
+      return this.sendTokens(response, tokens);
+    } catch (error) {
+      this.clearRefreshTokenCookie(response);
+      throw error;
     }
   }
 
-  @Post('logout')
+  @Post("logout")
   @HttpCode(HttpStatus.NO_CONTENT)
-  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
-    await this.auth.logout(this.readCookie(req));
-    res.clearCookie(REFRESH_COOKIE, { path: COOKIE_PATH });
+  async logout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    await this.authService.logout(this.readRefreshTokenCookie(request));
+    this.clearRefreshTokenCookie(response);
   }
 
-  private respond(res: Response, tokens: IssuedTokens): AuthResponse {
-    res.cookie(REFRESH_COOKIE, tokens.refreshToken, {
+  /** Puts the refresh token in an httpOnly cookie and returns the access token in the body. */
+  private sendTokens(response: Response, tokens: IssuedTokens): AuthResponse {
+    response.cookie(REFRESH_TOKEN_COOKIE_NAME, tokens.refreshToken, {
       httpOnly: true,
-      secure: this.config.get('NODE_ENV', { infer: true }) === 'production',
-      sameSite: 'lax',
-      path: COOKIE_PATH,
-      expires: tokens.refreshExpiresAt,
+      secure: this.config.get("NODE_ENV", { infer: true }) === "production",
+      sameSite: "lax",
+      path: REFRESH_TOKEN_COOKIE_PATH,
+      expires: tokens.refreshTokenExpiresAt,
     });
     return { accessToken: tokens.accessToken, user: tokens.user };
   }
 
-  private readCookie(req: Request): string | undefined {
-    const value: unknown = (req.cookies as Record<string, unknown> | undefined)?.[REFRESH_COOKIE];
-    return typeof value === 'string' ? value : undefined;
+  private clearRefreshTokenCookie(response: Response) {
+    response.clearCookie(REFRESH_TOKEN_COOKIE_NAME, { path: REFRESH_TOKEN_COOKIE_PATH });
   }
 
-  private meta(req: Request): SessionMeta {
-    return { userAgent: req.get('user-agent'), ip: req.ip };
+  private readRefreshTokenCookie(request: Request): string | undefined {
+    const cookies = request.cookies as Record<string, unknown> | undefined;
+    const refreshToken = cookies?.[REFRESH_TOKEN_COOKIE_NAME];
+    return typeof refreshToken === "string" ? refreshToken : undefined;
+  }
+
+  private getClientInfo(request: Request): ClientInfo {
+    return { userAgent: request.get("user-agent"), ipAddress: request.ip };
   }
 }

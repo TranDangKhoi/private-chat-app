@@ -1,11 +1,11 @@
 import {
-  type Me,
-  type PublicUser,
+  type CurrentUserDto,
+  type PublicUserDto,
   type SearchUsersQuery,
   searchUsersQuerySchema,
   type UpdateProfileInput,
   updateProfileSchema,
-} from '@chat/shared';
+} from "@chat/shared";
 import {
   Body,
   Controller,
@@ -18,43 +18,43 @@ import {
   Query,
   UploadedFile,
   UseInterceptors,
-} from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import type { AuthUser } from '../../common/auth-user.js';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { UsersService } from './users.service.js';
+} from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import type { AuthenticatedUser } from "../../common/authenticated-user.js";
+import { CurrentUser } from "../../common/decorators/current-user.decorator.js";
+import { UsersService } from "./users.service.js";
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
-@Controller('users')
+@Controller("users")
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(private readonly usersService: UsersService) {}
 
-  @Get('me')
-  me(@CurrentUser() user: AuthUser): Promise<Me> {
-    return this.users.me(user.id);
+  @Get("me")
+  getCurrentUser(@CurrentUser() user: AuthenticatedUser): Promise<CurrentUserDto> {
+    return this.usersService.getCurrentUser(user.id);
   }
 
-  @Patch('me')
-  update(
-    @CurrentUser() user: AuthUser,
+  @Patch("me")
+  updateProfile(
+    @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: updateProfileSchema }) body: UpdateProfileInput,
-  ): Promise<Me> {
-    return this.users.update(user.id, body);
+  ): Promise<CurrentUserDto> {
+    return this.usersService.updateProfile(user.id, body);
   }
 
-  @Get('search')
-  search(
-    @CurrentUser() user: AuthUser,
+  @Get("search")
+  searchUsers(
+    @CurrentUser() user: AuthenticatedUser,
     @Query({ schema: searchUsersQuerySchema }) query: SearchUsersQuery,
-  ): Promise<PublicUser[]> {
-    return this.users.search(user.id, query);
+  ): Promise<PublicUserDto[]> {
+    return this.usersService.searchUsers(user.id, query);
   }
 
-  @Post('me/avatar')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_AVATAR_BYTES, files: 1 } }))
+  @Post("me/avatar")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: MAX_AVATAR_BYTES, files: 1 } }))
   uploadAvatar(
-    @CurrentUser() user: AuthUser,
+    @CurrentUser() user: AuthenticatedUser,
     @UploadedFile(
       new ParseFilePipe({
         validators: [
@@ -64,8 +64,8 @@ export class UsersController {
         ],
       }),
     )
-    file: Express.Multer.File,
-  ): Promise<Me> {
-    return this.users.setAvatar(user.id, file);
+    uploadedFile: Express.Multer.File,
+  ): Promise<CurrentUserDto> {
+    return this.usersService.setAvatar(user.id, uploadedFile);
   }
 }

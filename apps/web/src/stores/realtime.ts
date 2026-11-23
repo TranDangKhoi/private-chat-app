@@ -1,27 +1,34 @@
-import { create } from 'zustand';
+import { create } from "zustand";
 
 interface RealtimeState {
-  connected: boolean;
-  /** conversationId -> userIds currently typing */
-  typing: Record<string, string[]>;
-  online: Record<string, boolean>;
-  setConnected: (connected: boolean) => void;
-  setTyping: (conversationId: string, userId: string, isTyping: boolean) => void;
-  setOnline: (userId: string, online: boolean) => void;
+  isSocketConnected: boolean;
+  /** conversationId -> ids of the users currently typing in it */
+  typingUserIdsByConversationId: Record<string, string[]>;
+  /** userId -> whether that user currently has an open connection */
+  isOnlineByUserId: Record<string, boolean>;
+  setSocketConnected: (isConnected: boolean) => void;
+  setUserTyping: (conversationId: string, userId: string, isTyping: boolean) => void;
+  setUserOnline: (userId: string, isOnline: boolean) => void;
 }
 
-export const useRealtime = create<RealtimeState>()((set) => ({
-  connected: false,
-  typing: {},
-  online: {},
-  setConnected: (connected) => set({ connected }),
-  setTyping: (conversationId, userId, isTyping) =>
-    set((s) => {
-      const current = s.typing[conversationId] ?? [];
-      const next = isTyping
-        ? [...new Set([...current, userId])]
-        : current.filter((id) => id !== userId);
-      return { typing: { ...s.typing, [conversationId]: next } };
+export const useRealtimeStore = create<RealtimeState>()((set) => ({
+  isSocketConnected: false,
+  typingUserIdsByConversationId: {},
+  isOnlineByUserId: {},
+  setSocketConnected: (isSocketConnected) => set({ isSocketConnected }),
+  setUserTyping: (conversationId, userId, isTyping) =>
+    set((state) => {
+      const typingUserIds = state.typingUserIdsByConversationId[conversationId] ?? [];
+      const updatedTypingUserIds = isTyping
+        ? [...new Set([...typingUserIds, userId])]
+        : typingUserIds.filter((typingUserId) => typingUserId !== userId);
+      return {
+        typingUserIdsByConversationId: {
+          ...state.typingUserIdsByConversationId,
+          [conversationId]: updatedTypingUserIds,
+        },
+      };
     }),
-  setOnline: (userId, online) => set((s) => ({ online: { ...s.online, [userId]: online } })),
+  setUserOnline: (userId, isOnline) =>
+    set((state) => ({ isOnlineByUserId: { ...state.isOnlineByUserId, [userId]: isOnline } })),
 }));

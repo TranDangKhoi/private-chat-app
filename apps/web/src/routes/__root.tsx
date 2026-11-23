@@ -1,7 +1,7 @@
-import type { QueryClient } from '@tanstack/react-query';
-import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
-import { lazy, Suspense } from 'react';
-import { Toaster } from '@/components/ui/sonner';
+import type { QueryClient } from "@tanstack/react-query";
+import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
+import { Toaster } from "@/components/ui/sonner";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -10,8 +10,8 @@ export interface RouterContext {
 const Devtools = import.meta.env.DEV
   ? lazy(async () => {
       const [{ TanStackRouterDevtools }, { ReactQueryDevtools }] = await Promise.all([
-        import('@tanstack/react-router-devtools'),
-        import('@tanstack/react-query-devtools'),
+        import("@tanstack/react-router-devtools"),
+        import("@tanstack/react-query-devtools"),
       ]);
       return {
         default: () => (
