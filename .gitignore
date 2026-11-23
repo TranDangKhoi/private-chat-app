@@ -1,0 +1,19 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+
+# generated
+apps/api/src/generated/
+apps/web/src/routeTree.gen.ts
+apps/api/uploads/*
+!apps/api/uploads/.gitkeep

@@ -1,0 +1,8 @@
+pnpm-lock.yaml
+dist
+coverage
+node_modules
+**/generated
+**/routeTree.gen.ts
+apps/api/prisma/migrations
+apps/api/uploads
