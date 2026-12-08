@@ -79,15 +79,31 @@ export function useCreateConversation() {
   return useMutation({
     mutationFn: (input: CreateConversationInput) =>
       apiRequest<ConversationDto>("/conversations", { method: "POST", body: input }),
+    // Fill the caches from the response, so opening the chat needs no further requests.
     onSuccess: (createdConversation) => {
       queryClient.setQueryData(
         chatQueryKeys.conversation(createdConversation.id),
         createdConversation,
       );
-      void queryClient.invalidateQueries({
-        queryKey: chatQueryKeys.conversationList,
-        exact: true,
-      });
+      // Starting a DM that already exists returns that conversation, which is already listed.
+      queryClient.setQueryData<ConversationDto[]>(
+        chatQueryKeys.conversationList,
+        (conversations) =>
+          !conversations ||
+          conversations.some((conversation) => conversation.id === createdConversation.id)
+            ? conversations
+            : [createdConversation, ...conversations],
+      );
+      // A brand-new conversation is empty: no need to fetch its messages.
+      if (
+        !createdConversation.lastMessage &&
+        !queryClient.getQueryData(chatQueryKeys.messages(createdConversation.id))
+      ) {
+        queryClient.setQueryData<MessagePages>(chatQueryKeys.messages(createdConversation.id), {
+          pages: [{ items: [], nextCursor: null }],
+          pageParams: [undefined],
+        });
+      }
     },
   });
 }

@@ -23,6 +23,10 @@ export function NewChatDialog() {
   const navigate = useNavigate();
   const { data: matchingUsers, isFetching } = useQuery(userSearchQuery(deferredSearchTerm));
   const createConversation = useCreateConversation();
+  const pendingUserId =
+    createConversation.isPending && createConversation.variables.type === "DIRECT"
+      ? createConversation.variables.userId
+      : undefined;
 
   const startDirectChat = (otherUserId: string) =>
     createConversation.mutate(
@@ -70,10 +74,16 @@ export function NewChatDialog() {
               className="flex items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-muted disabled:opacity-50"
             >
               <UserAvatar name={user.displayName} src={user.avatarUrl} />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{user.displayName}</div>
                 <div className="truncate text-xs text-muted-foreground">@{user.username}</div>
               </div>
+              {pendingUserId === user.id && (
+                <Loader2
+                  aria-label="Opening chat"
+                  className="size-4 shrink-0 animate-spin text-muted-foreground"
+                />
+              )}
             </button>
           ))}
         </div>

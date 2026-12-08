@@ -54,8 +54,12 @@ export class ConversationsService {
       orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
       take: MAX_CONVERSATIONS_IN_LIST,
     });
-    return Promise.all(
-      conversations.map((conversation) => this.toConversationDto(conversation, userId)),
+    const unreadCounts = await this.countUnreadMessages(
+      userId,
+      conversations.map((conversation) => conversation.id),
+    );
+    return conversations.map((conversation) =>
+      this.toConversationDto(conversation, userId, unreadCounts.get(conversation.id) ?? 0),
     );
   }
 
@@ -65,7 +69,8 @@ export class ConversationsService {
       include: conversationWithMembersAndLatestMessageInclude,
     });
     if (!conversation) throw new NotFoundException();
-    return this.toConversationDto(conversation, userId);
+    const unreadCounts = await this.countUnreadMessages(userId, [conversation.id]);
+    return this.toConversationDto(conversation, userId, unreadCounts.get(conversation.id) ?? 0);
   }
 
   async create(creatorId: string, input: CreateConversationInput): Promise<ConversationDto> {
@@ -98,7 +103,12 @@ export class ConversationsService {
           });
 
     this.realtimeService.joinConversation(memberIds, conversation.id);
-    return this.toConversationDto(conversation, creatorId);
+    // A brand-new conversation has no messages, so skip the extra query.
+    const unreadCounts =
+      conversation.messages.length > 0
+        ? await this.countUnreadMessages(creatorId, [conversation.id])
+        : new Map<string, number>();
+    return this.toConversationDto(conversation, creatorId, unreadCounts.get(conversation.id) ?? 0);
   }
 
   async markAsRead(userId: string, conversationId: string): Promise<void> {
@@ -127,10 +137,34 @@ export class ConversationsService {
     });
   }
 
-  private async toConversationDto(
+  /**
+   * Unread messages per conversation for one user, in a single query: messages from other
+   * people sent after the user's `lastReadAt`. Conversations with none are left out.
+   */
+  private async countUnreadMessages(
+    userId: string,
+    conversationIds: string[],
+  ): Promise<Map<string, number>> {
+    if (conversationIds.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<{ conversationId: string; unreadCount: number }[]>`
+      SELECT m."conversationId", COUNT(*)::int AS "unreadCount"
+      FROM messages m
+      JOIN conversation_members cm
+        ON cm."conversationId" = m."conversationId" AND cm."userId" = ${userId}::uuid
+      WHERE m."conversationId" = ANY(${conversationIds}::uuid[])
+        AND m."senderId" <> ${userId}::uuid
+        AND m."deletedAt" IS NULL
+        AND (cm."lastReadAt" IS NULL OR m."createdAt" > cm."lastReadAt")
+      GROUP BY m."conversationId"
+    `;
+    return new Map(rows.map((row) => [row.conversationId, row.unreadCount]));
+  }
+
+  private toConversationDto(
     conversation: ConversationWithMembersAndLatestMessage,
     currentUserId: string,
-  ): Promise<ConversationDto> {
+    unreadCount: number,
+  ): ConversationDto {
     const currentMembership = conversation.members.find(
       (member) => member.userId === currentUserId,
     );
@@ -139,17 +173,6 @@ export class ConversationsService {
       .map((member) => member.user);
     const otherParticipant = otherMembers[0];
     const latestMessage = conversation.messages[0];
-
-    const unreadCount = await this.prisma.message.count({
-      where: {
-        conversationId: conversation.id,
-        senderId: { not: currentUserId },
-        deletedAt: null,
-        ...(currentMembership?.lastReadAt
-          ? { createdAt: { gt: currentMembership.lastReadAt } }
-          : {}),
-      },
-    });
 
     const isGroup = conversation.type === "GROUP";
     return {
